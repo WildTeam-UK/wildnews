@@ -2,6 +2,7 @@ import styles from './site-navigation.module.css';
 
 // Small outline SVGs share the header's stroke, colour and optical label alignment.
 const paths = {
+  share: 'M12 16V3m-5 5 5-5 5 5M5 13v8h14v-8',
   search: 'M21 21l-5-5M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',
   compass: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM16 8l-2 6-6 2 2-6Z',
   leaf: 'M20 3C10 3 4 7 4 14a6 6 0 0 0 6 6c7 0 10-7 10-17ZM4 21 16 8',

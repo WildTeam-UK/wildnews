@@ -30,6 +30,7 @@ const navigation = [
     href: 'https://jobs.wildteam.org.uk/',
     links: [
       ['Find conservation jobs', 'https://jobs.wildteam.org.uk/', 'search'],
+      ['Share an opportunity', 'https://jobs.wildteam.org.uk/for-employers', 'share'],
       ['Employers', 'https://jobs.wildteam.org.uk/employers', 'users'],
       [
         'Career guides',
