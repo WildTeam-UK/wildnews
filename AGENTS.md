@@ -22,6 +22,8 @@ Do not redesign, rename, re-platform or introduce a parallel implementation unle
 
 ## Design and components
 
+- Do not use em dashes in authored page copy, navigation, metadata or generated content on any WildTeam site. Use commas, colons, semicolons, parentheses or separate sentences. Preserve punctuation in verbatim source quotations.
+
 - Treat `docs/DESIGN_SYSTEM.md` and the implemented application as the visual source of truth.
 - Preserve the established WildTeam colour palette, VAG Rounded typography, spacing, responsive behaviour and editorial layouts.
 - Reuse shared components such as navigation, footer, tags, badges, newsletter calls to action, training promotions, image credits and story discovery cards.
