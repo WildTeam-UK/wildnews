@@ -51,6 +51,47 @@ void test('a simultaneous GET and HEAD burst share one anonymous render', async 
   assert.equal(f.renders(), 1);
 });
 
+void test('large snapshots use fewer billed units and a different worker restores identical HTML', async (t) => {
+  const f = fixture();
+  const body = `<main>${'<p>Conservation news with source links and accessible markup.</p>'.repeat(10_000)}</main>`;
+  f.renderWith(async () => html(body));
+  assert.equal(await (await f.cache.serve(request()))!.text(), body);
+  const key = [...f.entries.keys()].find((key) => key.endsWith(':/'))!;
+  const saved = f.entries.get(key)!.value;
+  const bytes = Buffer.byteLength(JSON.stringify(saved));
+  const originalBytes = Buffer.byteLength(body);
+  assert.ok(bytes < originalBytes / 10);
+  t.diagnostic(JSON.stringify({ originalBytes, storedBytes: bytes, originalUnits: Math.ceil(originalBytes / 8192), storedUnits: Math.ceil(bytes / 8192) }));
+  let renders = 0;
+  const other = createPublicPageCache({
+    deployment: 'test-deployment',
+    store: {
+      get: async (key) => f.entries.get(key)?.value,
+      set: async () => { throw Error('Warm snapshot must not be rewritten'); },
+      delete: async () => {},
+    },
+    render: async () => { renders++; return html('Unexpected render'); },
+    background: () => {}, report: () => {}, now: () => 1000,
+  });
+  const response = await other.serve(request());
+  assert.equal(response?.headers.get('X-WildNews-Cache'), 'HIT');
+  assert.equal(await response!.text(), body);
+  assert.equal(renders, 0);
+  // Corrupt compressed data is a cache miss, never broken public HTML.
+  f.entries.set(key, { value: { ...(saved as object), bodyGzip: 'invalid gzip' }, tags: [PUBLIC_PAGE_TAG] });
+  const broken = createPublicPageCache({
+    deployment: 'test-deployment',
+    store: {
+      get: async (key) => f.entries.get(key)?.value,
+      set: async (key, value, options) => { f.entries.set(key, { value, tags: options.tags }); },
+      delete: async (key) => { f.entries.delete(key); },
+    },
+    render: async () => html('Recovered public HTML'),
+    background: () => {}, report: () => {}, now: () => 1000,
+  });
+  assert.equal(await (await broken.serve(request()))!.text(), 'Recovered public HTML');
+});
+
 void test('last successful content survives refresh failure but expires after ten minutes', async () => {
   const f = fixture();
   await f.cache.serve(request());

@@ -90,10 +90,12 @@ const proxy = createServer(async (req, res) => {
   }
   try {
     const upstream = await fetch(url, {
+      method: req.method,
       headers: {
         apikey: env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
         authorization: `Bearer ${env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}`,
         accept: req.headers.accept ?? 'application/json',
+        ...(req.headers.prefer ? { prefer: req.headers.prefer } : {}),
       },
     });
     res.writeHead(
@@ -234,7 +236,9 @@ try {
   );
   await Promise.all(cold.map((r) => r.text()));
   assert.ok(cold.every((r) => r.status === 200));
-  assert.ok(reads - beforeCold <= 4);
+  // Archive rendering now includes exact counts and taxonomy visibility checks.
+  // A cold burst must still share work rather than read the database per visit.
+  assert.ok(reads - beforeCold < cold.length, 'Cold requests did not share database reads');
   console.log(
     JSON.stringify({
       check: 'cold_20_request_burst',
