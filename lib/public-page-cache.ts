@@ -1,3 +1,9 @@
+import { promisify } from 'node:util';
+import { gzip, gunzip } from 'node:zlib';
+
+const compress = promisify(gzip);
+const decompress = promisify(gunzip);
+
 export const PUBLIC_PAGE_TAG = 'wildnews-public-pages-v1';
 export const PUBLIC_PAGE_FAILURE = 'data-public-page-unavailable';
 export const PUBLIC_PAGE_DEGRADED = 'data-public-page-degraded';
@@ -40,6 +46,28 @@ function isSnapshot(value: unknown): value is Snapshot {
   const snapshot = value as Snapshot;
   return typeof snapshot.body === 'string' && Number.isFinite(snapshot.createdAt)
     && Array.isArray(snapshot.headers) && snapshot.headers.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every((part) => typeof part === 'string'));
+}
+
+// Runtime Cache charges in 8 KB units. Keep the same freshness and invalidation
+// rules while storing large HTML bodies as compressed, bounded payloads.
+async function storedSnapshot(snapshot: Snapshot) {
+  if (Buffer.byteLength(snapshot.body) < 8192) return snapshot;
+  const bodyGzip = (await compress(snapshot.body)).toString('base64');
+  if (bodyGzip.length >= Buffer.byteLength(snapshot.body)) return snapshot;
+  const { body: _body, ...metadata } = snapshot;
+  return { ...metadata, bodyGzip };
+}
+
+async function readSnapshot(value: unknown): Promise<Snapshot | null> {
+  if (isSnapshot(value)) return value;
+  if (!value || typeof value !== 'object') return null;
+  const packed = value as { bodyGzip?: unknown; headers?: unknown; createdAt?: unknown };
+  if (typeof packed.bodyGzip !== 'string' || packed.bodyGzip.length > MAX_BODY_BYTES) return null;
+  try {
+    const body = (await decompress(Buffer.from(packed.bodyGzip, 'base64'), { maxOutputLength: MAX_BODY_BYTES })).toString('utf8');
+    const snapshot = { body, headers: packed.headers, createdAt: packed.createdAt };
+    return isSnapshot(snapshot) ? snapshot : null;
+  } catch { return null; }
 }
 
 export function publicHtmlPath(request: Request): string | null {
@@ -198,8 +226,8 @@ export function createPublicPageCache(options: Options) {
             retired = current !== null && current !== version;
             if (!retired && current === version) {
               try {
-                await withPublicCacheDeadline(options.store.set(key, snapshot, { ttl: MAX_AGE_MS / 1000, tags: [PUBLIC_PAGE_TAG] }));
-                const retained = await withPublicCacheDeadline(options.store.get(key));
+                await withPublicCacheDeadline(options.store.set(key, await storedSnapshot(snapshot), { ttl: MAX_AGE_MS / 1000, tags: [PUBLIC_PAGE_TAG] }));
+                const retained = await readSnapshot(await withPublicCacheDeadline(options.store.get(key)));
                 if (!isSnapshot(retained) || retained.createdAt !== snapshot.createdAt || retained.body !== snapshot.body) throw Object.assign(new Error('Cache did not retain HTML'), { code: 'CACHE_NOT_RETAINED' });
                 shared = true;
                 const failure = await withPublicCacheDeadline(options.store.get('render-failure')) as { path?: string } | null;
@@ -250,8 +278,8 @@ export function createPublicPageCache(options: Options) {
       let stored = localSnapshot(path, version);
       if (!stored && version !== null) {
         try {
-          const value = await withPublicCacheDeadline(options.store.get(`${options.deployment}:${version}:${path}`));
-          if (isSnapshot(value)) {
+          const value = await readSnapshot(await withPublicCacheDeadline(options.store.get(`${options.deployment}:${version}:${path}`)));
+          if (value) {
             stored = value;
             if (generation === observedGeneration) remember(path, value, version);
           }

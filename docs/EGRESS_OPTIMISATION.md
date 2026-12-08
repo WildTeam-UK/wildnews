@@ -1,5 +1,11 @@
 # Egress optimisation
 
+## Vercel Runtime Cache cost · 8 December 2026
+
+Large HTML snapshots are gzip-compressed and base64-encoded before storage, using Node's built-in asynchronous compression. Cache reads restore the original HTML with a 1.8 MB decompression bound. Small or incompressible bodies keep the original representation. Previously stored plain snapshots remain readable; invalid compressed entries are treated as misses. The five-minute freshness, ten-minute maximum age, private-request bypasses, write verification, withdrawal invalidation and outage fallbacks are unchanged.
+
+A read-only sample of the production homepage measured 550,035 bytes of HTML versus 73,864 bytes of compressed base64, or 68 versus 10 billed 8 KB body units. The About page measured 63,885 versus 14,116 bytes, or 8 versus 2 units. These are body-payload comparisons before metadata overhead, not measured invoice savings. CPU, request mix and invalidations also affect the final cost. Regression tests restore a compressed snapshot in a separate worker without rendering again and recover safely from a corrupt payload.
+
 ## Changes
 
 Anonymous public HTML is fresh for 300 seconds, increased from 60 seconds. The existing invalidation paths still expire snapshots after publishing, unpublishing, archiving and editorial updates. A successful old snapshot may be served during refresh until its original age reaches 600 seconds. After that, a failed render returns an error instead of retaining content indefinitely. CDN freshness counts down from the original snapshot timestamp; a cache hit cannot restart the five-minute clock.
